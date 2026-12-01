@@ -1,11 +1,10 @@
 import { ChatOpenAI as LangchainChatOpenAI, ChatOpenAIFields } from '@langchain/openai'
 import { BaseCache } from '@langchain/core/caches'
 import { ICommonObject, IMultiModalOption, INode, INodeData, INodeOptionsValue, INodeParams } from '../../../src/Interface'
-import { getBaseClasses, getCredentialData, getCredentialParam, isReasoningModelOpenAI } from '../../../src/utils'
+import { getBaseClasses, getCredentialData, getCredentialParam, optionalNumber } from '../../../src/utils'
 import { ChatOpenAI } from './FlowiseChatOpenAI'
 import { getModels, MODEL_TYPE } from '../../../src/modelLoader'
 import { getDefaultModelFor } from '../../../src/defaultChatModel'
-import { OpenAI as OpenAIClient } from 'openai'
 
 class ChatOpenAI_ChatModels implements INode {
     label: string
@@ -22,7 +21,7 @@ class ChatOpenAI_ChatModels implements INode {
     constructor() {
         this.label = 'OpenAI'
         this.name = 'chatOpenAI'
-        this.version = 8.3
+        this.version = 8.4
         this.type = 'ChatOpenAI'
         this.icon = 'openai.svg'
         this.category = 'Chat Models'
@@ -53,7 +52,6 @@ class ChatOpenAI_ChatModels implements INode {
                 name: 'temperature',
                 type: 'number',
                 step: 0.1,
-                default: 0.9,
                 optional: true
             },
             {
@@ -75,7 +73,7 @@ class ChatOpenAI_ChatModels implements INode {
             },
             {
                 label: 'Reasoning',
-                description: 'Whether the model supports reasoning. Only applicable for reasoning models.',
+                description: 'Configure reasoning parameters for this request.',
                 name: 'reasoning',
                 type: 'boolean',
                 default: false,
@@ -87,7 +85,10 @@ class ChatOpenAI_ChatModels implements INode {
                 description: 'Control how much effort the model spends on reasoning. Only applicable for reasoning models.',
                 name: 'reasoningEffort',
                 type: 'options',
+                optional: true,
                 options: [
+                    { label: 'None', name: 'none' },
+                    { label: 'Minimal', name: 'minimal' },
                     {
                         label: 'Low',
                         name: 'low'
@@ -104,7 +105,8 @@ class ChatOpenAI_ChatModels implements INode {
                         label: 'X-High',
                         name: 'xhigh',
                         description: 'Available on supported models.'
-                    }
+                    },
+                    { label: 'Max', name: 'max' }
                 ],
                 additionalParams: true,
                 show: {
@@ -116,6 +118,7 @@ class ChatOpenAI_ChatModels implements INode {
                 description: `A summary of the reasoning performed by the model. This can be useful for debugging and understanding the model's reasoning process`,
                 name: 'reasoningSummary',
                 type: 'options',
+                optional: true,
                 options: [
                     {
                         label: 'Auto',
@@ -223,20 +226,13 @@ class ChatOpenAI_ChatModels implements INode {
     }
 
     async init(nodeData: INodeData, _: string, options: ICommonObject): Promise<any> {
-        const temperature = nodeData.inputs?.temperature as string
         const modelName = nodeData.inputs?.modelName as string
-        const maxTokens = nodeData.inputs?.maxTokens as string
-        const topP = nodeData.inputs?.topP as string
-        const frequencyPenalty = nodeData.inputs?.frequencyPenalty as string
-        const presencePenalty = nodeData.inputs?.presencePenalty as string
-        const timeout = nodeData.inputs?.timeout as string
-        const stopSequence = nodeData.inputs?.stopSequence as string
         const streaming = nodeData.inputs?.streaming as boolean
         const strictToolCalling = nodeData.inputs?.strictToolCalling as boolean
         const basePath = nodeData.inputs?.basepath as string
         const baseOptions = nodeData.inputs?.baseOptions
-        const reasoningEffort = nodeData.inputs?.reasoningEffort as OpenAIClient.ReasoningEffort | null
-        const reasoningSummary = nodeData.inputs?.reasoningSummary as 'auto' | 'concise' | 'detailed' | null
+        const reasoningEffort = nodeData.inputs?.reasoningEffort
+        const reasoningSummary = nodeData.inputs?.reasoningSummary
         const allowImageUploads = nodeData.inputs?.allowImageUploads as boolean
 
         if (nodeData.inputs?.credentialId) {
@@ -248,36 +244,22 @@ class ChatOpenAI_ChatModels implements INode {
         const cache = nodeData.inputs?.cache as BaseCache
 
         const obj: ChatOpenAIFields = {
-            temperature: parseFloat(temperature),
+            temperature: optionalNumber(nodeData.inputs?.temperature),
+            topP: optionalNumber(nodeData.inputs?.topP),
+            maxTokens: optionalNumber(nodeData.inputs?.maxTokens),
+            timeout: optionalNumber(nodeData.inputs?.timeout),
+            supportsStrictToolCalling: typeof strictToolCalling === 'boolean' ? strictToolCalling : undefined,
             modelName,
             openAIApiKey,
             apiKey: openAIApiKey,
             streaming: streaming ?? true
         }
 
-        if (maxTokens) obj.maxCompletionTokens = parseInt(maxTokens, 10)
-        if (topP) obj.topP = parseFloat(topP)
-        if (frequencyPenalty) obj.frequencyPenalty = parseFloat(frequencyPenalty)
-        if (presencePenalty) obj.presencePenalty = parseFloat(presencePenalty)
-        if (timeout) obj.timeout = parseInt(timeout, 10)
         if (cache) obj.cache = cache
-        if (stopSequence) {
-            const stopSequenceArray = stopSequence.split(',').map((item) => item.trim())
-            obj.stop = stopSequenceArray
-        }
-        if (strictToolCalling) obj.supportsStrictToolCalling = strictToolCalling
-
-        if (isReasoningModelOpenAI(modelName)) {
-            delete obj.temperature
-            delete obj.stop
-            const reasoning: OpenAIClient.Reasoning = {}
-            if (reasoningEffort) {
-                reasoning.effort = reasoningEffort
-            }
-            if (reasoningSummary) {
-                reasoning.summary = reasoningSummary
-            }
-            obj.reasoning = reasoning
+        // Older flows can have saved reasoning fields without the editor toggle.
+        if (nodeData.inputs?.reasoning !== false && (reasoningEffort || reasoningSummary)) {
+            // The Responses integration passes modelKwargs through for custom model IDs as well.
+            obj.modelKwargs = { reasoning: { effort: reasoningEffort || undefined, summary: reasoningSummary || undefined } }
         }
 
         let parsedBaseOptions: any | undefined = undefined

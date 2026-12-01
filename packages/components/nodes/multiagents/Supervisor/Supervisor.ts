@@ -300,6 +300,7 @@ class Supervisor_MultiAgents implements INode {
                 const outputParser = new ToolCallingAgentOutputParser()
 
                 supervisor = prompt
+                    .pipe((value) => value.toChatMessages())
                     .pipe(modelWithTool)
                     .pipe(outputParser)
                     .pipe((x) => {
@@ -558,6 +559,7 @@ class Supervisor_MultiAgents implements INode {
                 const outputParser = new ToolCallingAgentOutputParser()
 
                 supervisor = prompt
+                    .pipe((value) => value.toChatMessages())
                     .pipe(modelWithTool)
                     .pipe(outputParser)
                     .pipe((x) => {

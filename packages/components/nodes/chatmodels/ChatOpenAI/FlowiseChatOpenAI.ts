@@ -1,5 +1,16 @@
-import { ChatOpenAI as LangchainChatOpenAI, ChatOpenAIFields } from '@langchain/openai'
+import { ChatOpenAI as LangchainChatOpenAI, ChatOpenAIFields, ChatOpenAIResponses } from '@langchain/openai'
 import { IMultiModalOption, IVisionChatModal } from '../../../src'
+
+class FlowiseChatOpenAIResponses extends ChatOpenAIResponses {
+    override invocationParams(options?: this['ParsedCallOptions']) {
+        const params = super.invocationParams(options)
+        // LangChain writes null into function tools when strict was left unspecified.
+        for (const tool of params.tools ?? []) {
+            if (tool.type === 'function' && tool.strict === null) Reflect.deleteProperty(tool, 'strict')
+        }
+        return params
+    }
+}
 
 export class ChatOpenAI extends LangchainChatOpenAI implements IVisionChatModal {
     configuredModel: string
@@ -9,7 +20,7 @@ export class ChatOpenAI extends LangchainChatOpenAI implements IVisionChatModal 
     id: string
 
     constructor(id: string, fields?: ChatOpenAIFields) {
-        super(fields)
+        super(fields?.useResponsesApi ? { ...fields, responses: new FlowiseChatOpenAIResponses(fields) } : fields)
         this.id = id
         this.configuredModel = fields?.modelName ?? ''
         this.configuredMaxToken = fields?.maxTokens

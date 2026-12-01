@@ -2,10 +2,10 @@ import { HarmBlockThreshold, HarmCategory } from '@google/generative-ai'
 import type { SafetySetting } from '@google/generative-ai'
 import { BaseCache } from '@langchain/core/caches'
 import { ICommonObject, IMultiModalOption, INode, INodeData, INodeOptionsValue, INodeParams } from '../../../src/Interface'
-import { getBaseClasses, getCredentialData, getCredentialParam } from '../../../src/utils'
+import { getBaseClasses, getCredentialData, getCredentialParam, optionalNumber } from '../../../src/utils'
 import { getModels, MODEL_TYPE } from '../../../src/modelLoader'
 import { getDefaultModelFor } from '../../../src/defaultChatModel'
-import { GoogleGenerativeAIChatInput } from '@langchain/google-genai'
+import type { ChatGoogleParams } from '@langchain/google'
 import { ChatGoogleGenerativeAI } from './FlowiseChatGoogleGenerativeAI'
 import { checkDenyList } from '../../../src/httpSecurity'
 
@@ -24,7 +24,7 @@ class GoogleGenerativeAI_ChatModels implements INode {
     constructor() {
         this.label = 'Google Gemini'
         this.name = 'chatGoogleGenerativeAI'
-        this.version = 3.1
+        this.version = 3.2
         this.type = 'ChatGoogleGenerativeAI'
         this.icon = 'GoogleGemini.svg'
         this.category = 'Chat Models'
@@ -65,7 +65,6 @@ class GoogleGenerativeAI_ChatModels implements INode {
                 name: 'temperature',
                 type: 'number',
                 step: 0.1,
-                default: 0.9,
                 optional: true
             },
             {
@@ -114,6 +113,15 @@ class GoogleGenerativeAI_ChatModels implements INode {
                         description: 'Available on supported models.'
                     }
                 ],
+                optional: true,
+                additionalParams: true
+            },
+            {
+                label: 'Thinking Budget',
+                name: 'thinkingBudget',
+                type: 'number',
+                step: 1,
+                description: 'Token budget for thinking. Leave blank to omit.',
                 optional: true,
                 additionalParams: true
             },
@@ -239,27 +247,27 @@ class GoogleGenerativeAI_ChatModels implements INode {
         const credentialData = await getCredentialData(nodeData.credential ?? '', options)
         const apiKey = getCredentialParam('googleGenerativeAPIKey', credentialData, nodeData)
 
-        const temperature = nodeData.inputs?.temperature as string
         const modelName = nodeData.inputs?.modelName as string
         const customModelName = nodeData.inputs?.customModelName as string
-        const maxOutputTokens = nodeData.inputs?.maxOutputTokens as string
-        const topP = nodeData.inputs?.topP as string
-        const topK = nodeData.inputs?.topK as string
         const _safetySettings = nodeData.inputs?.safetySettings as string
 
         const cache = nodeData.inputs?.cache as BaseCache
         const streaming = nodeData.inputs?.streaming as boolean
         const baseUrl = nodeData.inputs?.baseUrl as string | undefined
-        const thinkingBudget = nodeData.inputs?.thinkingBudget as string | number | undefined
-        // LangChain forwards these values, including newer levels missing from its current type.
-        const thinkingLevel = nodeData.inputs?.thinkingLevel as NonNullable<GoogleGenerativeAIChatInput['thinkingConfig']>['thinkingLevel']
+        const thinkingBudget = optionalNumber(nodeData.inputs?.thinkingBudget)
+        const thinkingLevel = nodeData.inputs?.thinkingLevel as string | undefined
         const effectiveModelName = customModelName || modelName
 
         const allowImageUploads = nodeData.inputs?.allowImageUploads as boolean
 
-        const obj: GoogleGenerativeAIChatInput = {
-            apiKey: apiKey,
-            model: effectiveModelName,
+        const obj: ChatGoogleParams = {
+            apiKey,
+            platformType: 'gai',
+            temperature: optionalNumber(nodeData.inputs?.temperature),
+            topP: optionalNumber(nodeData.inputs?.topP),
+            topK: optionalNumber(nodeData.inputs?.topK),
+            maxOutputTokens: optionalNumber(nodeData.inputs?.maxOutputTokens),
+            model: effectiveModelName.replace(/^models\//, ''),
             streaming: streaming ?? true
         }
 
@@ -267,25 +275,10 @@ class GoogleGenerativeAI_ChatModels implements INode {
         obj.metadata = {
             fw_model_name: effectiveModelName
         }
-        if (maxOutputTokens) obj.maxOutputTokens = parseInt(maxOutputTokens, 10)
-        if (topP) obj.topP = parseFloat(topP)
-        if (topK) obj.topK = parseFloat(topK)
         if (cache) obj.cache = cache
-        if (temperature) obj.temperature = parseFloat(temperature)
         if (baseUrl) {
             await checkDenyList(baseUrl)
-            obj.baseUrl = baseUrl
-        }
-        if (thinkingLevel) {
-            obj.thinkingConfig = {
-                thinkingLevel: thinkingLevel,
-                includeThoughts: true
-            }
-        } else if (/^(?:models\/)?gemini-2\.5-/.test(effectiveModelName) && thinkingBudget != null && thinkingBudget !== '') {
-            obj.thinkingConfig = {
-                thinkingBudget: Number(thinkingBudget),
-                includeThoughts: true
-            }
+            obj.endpoint = baseUrl
         }
 
         let safetySettings: SafetySetting[] = []
@@ -322,7 +315,11 @@ class GoogleGenerativeAI_ChatModels implements INode {
             }
         }
 
-        const model = new ChatGoogleGenerativeAI(nodeData.id, obj)
+        const thinkingConfig =
+            thinkingLevel || thinkingBudget !== undefined
+                ? { includeThoughts: true, thinkingLevel: thinkingLevel || undefined, thinkingBudget }
+                : undefined
+        const model = new ChatGoogleGenerativeAI(nodeData.id, obj, thinkingConfig)
         model.setMultiModalOption(multiModalOption)
 
         return model

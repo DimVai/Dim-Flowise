@@ -29,6 +29,14 @@ export const numberOrExpressionRegex = '^(\\d+\\.?\\d*|{{.*}})$' //return true i
 export const notEmptyRegex = '(.|\\s)*\\S(.|\\s)*' //return true if string is not empty or blank
 export const FLOWISE_CHATID = 'flowise_chatId'
 
+/** Number inputs can arrive as strings from the editor or as numbers from a saved flow. */
+export function optionalNumber(value: unknown): number | undefined {
+    if (value == null || (typeof value === 'string' && !value.trim())) return undefined
+    const number = Number(value)
+    if (!Number.isFinite(number)) throw new Error(`Invalid numeric input: ${value}`)
+    return number
+}
+
 let secretsManagerClient: SecretsManagerClient | null = null
 const USE_AWS_SECRETS_MANAGER = process.env.SECRETKEY_STORAGE_TYPE === 'aws'
 if (USE_AWS_SECRETS_MANAGER) {

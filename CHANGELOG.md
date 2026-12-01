@@ -8,6 +8,10 @@ This fork has its own version numbering, beginning with `1.0`; the current value
 
 ### Changed
 
+-   Migrate the Google Gemini chat node to LangChain ChatGoogle. Keep its saved node ID, credentials and connections. Forward explicit sampling values, thinking levels and token budgets independently of the model name.
+
+-   Update the LangChain integrations for the standard OpenAI and Claude nodes. Forward GPT-6 reasoning settings and Claude thinking effort for any selected model, including Opus 4.7. Blank sampling fields are omitted and explicit zeroes are sent. Clear any saved sampling values that your model rejects. See [model settings](CONFIGURATION.md#chatopenai).
+
 -   Expose global `fetch(url, options)` in the local Custom Tool and Custom Function sandbox. It uses the same HTTP security checks as `require('node-fetch')`.
 
 -   Add a [Custom Tool and Custom Function dependency reference](packages/components/TOOL_DEPENDENCIES.md) covering the sandbox defaults and settings for additional packages and modules.

@@ -2,11 +2,10 @@ import { AnthropicInput, ChatAnthropic as LangchainChatAnthropic } from '@langch
 import { BaseCache } from '@langchain/core/caches'
 import { BaseLLMParams } from '@langchain/core/language_models/llms'
 import { ICommonObject, IMultiModalOption, INode, INodeData, INodeOptionsValue, INodeParams } from '../../../src/Interface'
-import { getBaseClasses, getCredentialData, getCredentialParam } from '../../../src/utils'
+import { getBaseClasses, getCredentialData, getCredentialParam, optionalNumber } from '../../../src/utils'
 import { ChatAnthropic } from './FlowiseChatAnthropic'
 import { getModels, MODEL_TYPE } from '../../../src/modelLoader'
 import { getDefaultModelFor } from '../../../src/defaultChatModel'
-import { DEFAULT_ADAPTIVE_THINKING_MODEL, supportsSamplingParams } from '../../../src/anthropicUtils'
 
 class ChatAnthropic_ChatModels implements INode {
     label: string
@@ -23,7 +22,7 @@ class ChatAnthropic_ChatModels implements INode {
     constructor() {
         this.label = 'Anthropic Claude'
         this.name = 'chatAnthropic'
-        this.version = 8.0
+        this.version = 8.1
         this.type = 'ChatAnthropic'
         this.icon = 'Anthropic.svg'
         this.category = 'Chat Models'
@@ -54,7 +53,6 @@ class ChatAnthropic_ChatModels implements INode {
                 name: 'temperature',
                 type: 'number',
                 step: 0.1,
-                default: 0.9,
                 optional: true
             },
             {
@@ -73,6 +71,29 @@ class ChatAnthropic_ChatModels implements INode {
                     'Allow image input. Refer to the <a href="https://docs.flowiseai.com/using-flowise/uploads#image" target="_blank">docs</a> for more details.',
                 default: false,
                 optional: true
+            },
+            {
+                label: 'Thinking Mode',
+                name: 'thinkingMode',
+                type: 'options',
+                description: 'Choose how Claude uses thinking. Provider Default omits the thinking parameter.',
+                options: [
+                    { label: 'Provider Default', name: 'default' },
+                    { label: 'Adaptive', name: 'adaptive' },
+                    { label: 'Enabled with Budget', name: 'enabled' },
+                    { label: 'Disabled', name: 'disabled' }
+                ],
+                optional: true,
+                additionalParams: true
+            },
+            {
+                label: 'Thinking Budget (Tokens)',
+                name: 'budgetTokens',
+                type: 'number',
+                step: 1,
+                default: 1024,
+                additionalParams: true,
+                show: { thinkingMode: 'enabled' }
             },
             {
                 label: 'Thinking Effort',
@@ -104,10 +125,7 @@ class ChatAnthropic_ChatModels implements INode {
                         description: 'Use the highest effort. Available on supported models.'
                     }
                 ],
-                additionalParams: true,
-                show: {
-                    modelName: DEFAULT_ADAPTIVE_THINKING_MODEL.source
-                }
+                additionalParams: true
             },
             {
                 label: 'Max Tokens',
@@ -144,15 +162,10 @@ class ChatAnthropic_ChatModels implements INode {
     }
 
     async init(nodeData: INodeData, _: string, options: ICommonObject): Promise<any> {
-        const temperature = nodeData.inputs?.temperature as string
         const modelName = nodeData.inputs?.modelName as string
-        const maxTokens = nodeData.inputs?.maxTokensToSample as string
-        const topP = nodeData.inputs?.topP as string
-        const topK = nodeData.inputs?.topK as string
         const streaming = nodeData.inputs?.streaming as boolean
         const cache = nodeData.inputs?.cache as BaseCache
         const extendedThinking = nodeData.inputs?.extendedThinking as boolean
-        const budgetTokens = nodeData.inputs?.budgetTokens as string
         const adaptiveThinking = nodeData.inputs?.adaptiveThinking as boolean
         // The SDK forwards effort verbatim, but its current type omits xhigh.
         const thinkingEffort = nodeData.inputs?.thinkingEffort as NonNullable<AnthropicInput['outputConfig']>['effort']
@@ -162,43 +175,33 @@ class ChatAnthropic_ChatModels implements INode {
 
         const allowImageUploads = nodeData.inputs?.allowImageUploads as boolean
 
-        const adaptiveByDefault = DEFAULT_ADAPTIVE_THINKING_MODEL.test(modelName)
-        const samplingSupported = !adaptiveByDefault && supportsSamplingParams(modelName)
-        const useAdaptiveThinking = adaptiveByDefault || adaptiveThinking
-        const thinkingEnabled = useAdaptiveThinking || extendedThinking
-
         const obj: Partial<AnthropicInput> & BaseLLMParams & { anthropicApiKey?: string } = {
             modelName,
             anthropicApiKey,
+            maxTokens: optionalNumber(nodeData.inputs?.maxTokensToSample),
             streaming: streaming ?? true
         }
 
-        // Temperature is incompatible with thinking modes and with models that
-        // don't support sampling parameters.
-        if (samplingSupported && !thinkingEnabled) {
-            obj.temperature = parseFloat(temperature)
+        if (cache) obj.cache = cache
+        if (thinkingEffort) obj.outputConfig = { effort: thinkingEffort }
+
+        // Saved configurations may use the two original thinking switches.
+        let thinkingMode = nodeData.inputs?.thinkingMode
+        if (!thinkingMode && adaptiveThinking) thinkingMode = 'adaptive'
+        if (!thinkingMode && extendedThinking) thinkingMode = 'enabled'
+        if (thinkingMode === 'enabled') {
+            obj.thinking = { type: 'enabled', budget_tokens: optionalNumber(nodeData.inputs?.budgetTokens) ?? 1024 }
+        } else if (thinkingMode === 'adaptive' || thinkingMode === 'disabled') {
+            obj.thinking = { type: thinkingMode }
         }
 
-        if (maxTokens) obj.maxTokens = parseInt(maxTokens, 10)
-        if (samplingSupported && topP) obj.topP = parseFloat(topP)
-        if (samplingSupported && topK) obj.topK = parseFloat(topK)
-        if (cache) obj.cache = cache
-
-        // LangChain otherwise sends { type: 'disabled' }, which some current models reject.
-        if (useAdaptiveThinking) {
-            obj.thinking = {
-                type: 'adaptive'
-            }
-            if (thinkingEffort) {
-                obj.outputConfig = {
-                    effort: thinkingEffort
-                }
-            }
-        } else if (extendedThinking) {
-            obj.thinking = {
-                type: 'enabled',
-                budget_tokens: parseInt(budgetTokens ?? '1024', 10)
-            }
+        // Forward the user's sampling values even in thinking mode. An unset thinking mode
+        // must also override LangChain's implicit { type: 'disabled' } in the HTTP body.
+        obj.invocationKwargs = {
+            thinking: obj.thinking,
+            temperature: optionalNumber(nodeData.inputs?.temperature),
+            top_p: optionalNumber(nodeData.inputs?.topP),
+            top_k: optionalNumber(nodeData.inputs?.topK)
         }
 
         const multiModalOption: IMultiModalOption = {

@@ -30,11 +30,15 @@ Catalog messages use the existing Flowise server/worker logger and its timestamp
 
 The standard `ChatOpenAI` node sends generation requests to the Responses API. If you configure a custom Base URL, it must support the `/responses` endpoint. The editor hides Stop Sequence, Frequency Penalty, and Presence Penalty because these settings have no effect on Responses requests.
 
+Enable **Reasoning** to send a selected **Reasoning Effort**, **Reasoning Summary**, or both. The settings also work with custom model IDs. Leave **Temperature** or **Top Probability** blank to omit that parameter. A numeric zero is sent as zero.
+
 ## Thinking settings
 
-The standard **Google Gemini** node offers an optional **Thinking Level** for current models. Leave it blank to use the model's default. The set of supported levels varies by model. The node still applies a saved thinking budget with compatible older models when no level is set.
+The standard **Google Gemini** node uses LangChain ChatGoogle with the Gemini Developer API. Set **Thinking Level** or **Thinking Budget** according to the selected model. The node forwards each supplied setting as entered, including a zero budget. Leave optional sampling and thinking fields blank to omit them. A custom model name overrides the catalog selection. Existing flows use the same node and credential.
 
-The standard **Anthropic Claude** node uses adaptive thinking for current models. **Thinking Effort** is optional, and an empty value uses the model's default effort. These models do not accept custom sampling settings, so the node omits Temperature, Top P, and Top K from their requests. Existing thinking settings for older Claude models still apply to saved configurations that use them.
+The standard **Anthropic Claude** node offers **Thinking Effort** for every listed model, independently of **Thinking Mode**. Choose **Provider Default** to omit the thinking mode, **Adaptive** to ask Claude to manage thinking, **Enabled with Budget** to set a token budget, or **Disabled** to turn thinking off. Saved adaptive and extended-thinking switches still apply until you choose a mode. Leave effort blank to use the provider's default effort.
+
+The standard OpenAI and Claude nodes forward the sampling values saved in the flow. Choose parameters supported by your model. If an existing flow receives an unsupported-parameter error, clear the affected field, including any previously saved temperature default. Models.dev filters the model list only.
 
 ## Authentication
 
