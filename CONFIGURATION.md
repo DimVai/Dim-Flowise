@@ -32,6 +32,12 @@ The standard `ChatOpenAI` node sends generation requests to the Responses API. I
 
 Enable **Reasoning** to send a selected **Reasoning Effort**, **Reasoning Summary**, or both. The settings also work with custom model IDs. Leave **Temperature** or **Top Probability** blank to omit that parameter. A numeric zero is sent as zero.
 
+## OpenRouter
+
+The **OpenRouter** chat node uses the LangChain OpenRouter adapter and sends requests to `/chat/completions`. Enter a model ID from the [OpenRouter catalog](https://openrouter.ai/models). A custom **Base Path** must serve Chat Completions. If an existing flow relied on automatic selection of `/responses`, select a model that supports Chat Completions.
+
+**Max Completion Tokens** sets `max_completion_tokens`. Blank numeric fields are omitted and explicit zeroes are forwarded for model parameters. Use settings supported by the selected model. Refresh the node in an existing flow to see the updated fields, then save.
+
 ## Thinking settings
 
 The standard **Google Gemini** node uses LangChain ChatGoogle with the Gemini Developer API. Set **Thinking Level** or **Thinking Budget** according to the selected model. The node forwards each supplied setting as entered, including a zero budget. Leave optional sampling and thinking fields blank to omit them. A custom model name overrides the catalog selection. Existing flows use the same node and credential.

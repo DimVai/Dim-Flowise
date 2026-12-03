@@ -1,0 +1,116 @@
+diff --git a/dist/converters/messages.js b/dist/converters/messages.js
+--- a/dist/converters/messages.js
++++ b/dist/converters/messages.js
+@@ -9,9 +9,11 @@
+ * multi-modal inputs, and all edge cases handled upstream.
+ */
+ function convertMessagesToOpenRouterParams(messages, model) {
+-	return convertMessagesToCompletionsMessageParams({
+-		messages,
+-		model
++	return messages.flatMap((message) => {
++		const parts = convertMessagesToCompletionsMessageParams({ messages: [message], model });
++		const details = message.additional_kwargs?.reasoning_details;
++		if (parts[0]?.role === "assistant" && Array.isArray(details)) parts[0].reasoning_details = details;
++		return parts;
+ 	});
+ }
+ const NORMALIZED_FINISH_REASONS = {
+diff --git a/dist/chat_models/index.js b/dist/chat_models/index.js
+--- a/dist/chat_models/index.js
++++ b/dist/chat_models/index.js
+@@ -347,6 +347,7 @@
+ 		if (!response.body) return;
+ 		const reader = response.body.pipeThrough(new TextDecoderStream()).pipeThrough(new EventSourceParserStream()).pipeThrough(new OpenRouterJsonParseStream()).getReader();
+ 		let defaultRole;
++		const formattedBlocks = [];
+ 		try {
+ 			while (true) {
+ 				const { done, value: data } = await reader.read();
+@@ -356,6 +357,16 @@
+ 				if (!choice?.delta) continue;
+ 				const chunk = convertOpenRouterDeltaToBaseMessageChunk(choice.delta, data, defaultRole);
+ 				defaultRole = choice.delta.role ?? defaultRole;
++				// An indexed reasoning block may span deltas. Keep its format once when chunks concatenate.
++				for (const detail of chunk.additional_kwargs.reasoning_details ?? []) {
++					if (detail.format == null || (detail.index == null && !detail.id)) continue;
++					const previous = formattedBlocks.find((block) => block.type === detail.type && block.index === detail.index &&
++						(block.id === detail.id || (detail.index != null && (!block.id || !detail.id))));
++					if (previous) {
++						previous.id ??= detail.id;
++						delete detail.format;
++					} else formattedBlocks.push({ index: detail.index, id: detail.id, type: detail.type });
++				}
+ 				if (data.usage && this.streamUsage && AIMessageChunk.isInstance(chunk)) chunk.usage_metadata = convertUsageMetadata(data.usage);
+ 				const text = typeof chunk.content === "string" ? chunk.content : "";
+ 				const generationChunk = new ChatGenerationChunk({
+diff --git a/dist/converters/messages.cjs b/dist/converters/messages.cjs
+--- a/dist/converters/messages.cjs
++++ b/dist/converters/messages.cjs
+@@ -9,9 +9,11 @@
+ * multi-modal inputs, and all edge cases handled upstream.
+ */
+ function convertMessagesToOpenRouterParams(messages, model) {
+-	return (0, _langchain_openai.convertMessagesToCompletionsMessageParams)({
+-		messages,
+-		model
++	return messages.flatMap((message) => {
++		const parts = (0, _langchain_openai.convertMessagesToCompletionsMessageParams)({ messages: [message], model });
++		const details = message.additional_kwargs?.reasoning_details;
++		if (parts[0]?.role === "assistant" && Array.isArray(details)) parts[0].reasoning_details = details;
++		return parts;
+ 	});
+ }
+ const NORMALIZED_FINISH_REASONS = {
+diff --git a/dist/chat_models/index.cjs b/dist/chat_models/index.cjs
+--- a/dist/chat_models/index.cjs
++++ b/dist/chat_models/index.cjs
+@@ -347,6 +347,7 @@
+ 		if (!response.body) return;
+ 		const reader = response.body.pipeThrough(new TextDecoderStream()).pipeThrough(new eventsource_parser_stream.EventSourceParserStream()).pipeThrough(new require_stream.OpenRouterJsonParseStream()).getReader();
+ 		let defaultRole;
++		const formattedBlocks = [];
+ 		try {
+ 			while (true) {
+ 				const { done, value: data } = await reader.read();
+@@ -356,6 +357,16 @@
+ 				if (!choice?.delta) continue;
+ 				const chunk = require_messages.convertOpenRouterDeltaToBaseMessageChunk(choice.delta, data, defaultRole);
+ 				defaultRole = choice.delta.role ?? defaultRole;
++				// An indexed reasoning block may span deltas. Keep its format once when chunks concatenate.
++				for (const detail of chunk.additional_kwargs.reasoning_details ?? []) {
++					if (detail.format == null || (detail.index == null && !detail.id)) continue;
++					const previous = formattedBlocks.find((block) => block.type === detail.type && block.index === detail.index &&
++						(block.id === detail.id || (detail.index != null && (!block.id || !detail.id))));
++					if (previous) {
++						previous.id ??= detail.id;
++						delete detail.format;
++					} else formattedBlocks.push({ index: detail.index, id: detail.id, type: detail.type });
++				}
+ 				if (data.usage && this.streamUsage && _langchain_core_messages.AIMessageChunk.isInstance(chunk)) chunk.usage_metadata = require_messages.convertUsageMetadata(data.usage);
+ 				const text = typeof chunk.content === "string" ? chunk.content : "";
+ 				const generationChunk = new _langchain_core_outputs.ChatGenerationChunk({
+diff --git a/dist/chat_models/index.d.ts b/dist/chat_models/index.d.ts
+--- a/dist/chat_models/index.d.ts
++++ b/dist/chat_models/index.d.ts
+@@ -132,7 +132,7 @@
+   /** Static capability profile (context size, tool support, etc.) for the current model. */
+   get profile(): ModelProfile;
+   /** Builds auth + content-type headers, plus optional attribution headers. */
+-  private buildHeaders;
++  protected buildHeaders(): Record<string, string>;
+   /** Returns the full chat-completions endpoint URL. */
+   private buildUrl;
+   /**
+diff --git a/dist/chat_models/index.d.cts b/dist/chat_models/index.d.cts
+--- a/dist/chat_models/index.d.cts
++++ b/dist/chat_models/index.d.cts
+@@ -132,7 +132,7 @@
+   /** Static capability profile (context size, tool support, etc.) for the current model. */
+   get profile(): ModelProfile;
+   /** Builds auth + content-type headers, plus optional attribution headers. */
+-  private buildHeaders;
++  protected buildHeaders(): Record<string, string>;
+   /** Returns the full chat-completions endpoint URL. */
+   private buildUrl;
+   /**

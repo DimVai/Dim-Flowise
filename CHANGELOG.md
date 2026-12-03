@@ -8,6 +8,8 @@ This fork has its own version numbering, beginning with `1.0`; the current value
 
 ### Changed
 
+-   Migrate the OpenRouter chat node to `@langchain/openrouter` `0.4.27` with LangChain Core `1.5.1` and LangChain OpenAI `1.8.6`. Use Chat Completions, replay reasoning details after tool calls, send `max_completion_tokens`, and omit blank sampling settings. See [OpenRouter configuration](CONFIGURATION.md#openrouter) for existing flows.
+
 -   Migrate the Google Gemini chat node to LangChain ChatGoogle. Keep its saved node ID, credentials and connections. Forward explicit sampling values, thinking levels and token budgets independently of the model name.
 
 -   Update the LangChain integrations for the standard OpenAI and Claude nodes. Forward GPT-6 reasoning settings and Claude thinking effort for any selected model, including Opus 4.7. Blank sampling fields are omitted and explicit zeroes are sent. Clear any saved sampling values that your model rejects. See [model settings](CONFIGURATION.md#chatopenai).
@@ -43,6 +45,8 @@ This fork has its own version numbering, beginning with `1.0`; the current value
 -   Refresh the basic OpenAI, Anthropic, and Google Gemini chat lists from Models.dev once at server/worker startup, with per-provider fallback and `DISABLE_DYNAMIC_MODELS` opt-out. Filter unsuitable entries and order accepted models by release date without changing saved flows or the source catalog. See [Model catalog](CONFIGURATION.md#model-catalog).
 
 ### Fixed
+
+-   Replace the unavailable OpenRouter model example with `provider/model` and link to the OpenRouter model catalog.
 
 -   Use adaptive thinking for current Claude models and omit sampling parameters that their API rejects, including the editor's previous temperature default.
 
